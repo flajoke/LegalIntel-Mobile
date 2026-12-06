@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { readableDate, type CorpusStatus, type LegalSource, type SourceExcerpt } from '@/domain/salary';
 import { getKnowledge } from '@/services/api';
 import { Button, IconButton } from '@/ui/Primitives';
 import { useTheme } from '@/ui/theme';
+import { chatStore } from '@/state/chatStore';
 import { SourceViewer } from './SourceViewer';
 
 export function KnowledgeScreen() {
@@ -28,10 +30,11 @@ export function KnowledgeScreen() {
     <View style={{ width: '100%', maxWidth: 780, flex: 1, minHeight: 0, alignSelf: 'center' }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12 }}>
         <IconButton name="arrow-left" label="Назад к чату" onPress={() => { if (router.canGoBack()) router.back(); else router.replace('/'); }} />
-        <Text accessibilityRole="header" style={{ color: theme.text, fontSize: 22, fontWeight: '600' }}>Правовая база</Text>
+        <Text accessibilityRole="header" style={{ flex: 1, color: theme.text, fontSize: 22, fontWeight: '600' }}>Правовая база</Text>
+        <IconButton name="home" label="На главную" onPress={() => { chatStore.select(null); router.replace('/'); }} />
       </View>
       <View style={{ paddingHorizontal: 20, gap: 12, paddingBottom: 16 }}>
-        <Text style={{ color: theme.secondary, fontSize: 14, lineHeight: 21 }}>Нормы о выплатах и трудовых отношениях. Ищите по теме или номеру статьи.</Text>
+        <Text style={{ color: theme.secondary, fontSize: 14, lineHeight: 21 }}>Нормы об увольнении, условиях работы и оплате труда — ищите по теме или номеру статьи</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 16, paddingLeft: 14 }}>
           <TextInput accessibilityLabel="Поиск по правовой базе" value={query} onChangeText={setQuery} placeholder="Например: компенсация или 236"
             placeholderTextColor={theme.muted} returnKeyType="search" maxLength={300} onSubmitEditing={submit} style={{ minHeight: 52, fontSize: 15, color: theme.text, flex: 1 }} />
@@ -47,10 +50,10 @@ export function KnowledgeScreen() {
             accessibilityLabel={`Прочитать ${item.citation}`} onPress={() => setSource(item)} style={({ pressed }) => ({
               backgroundColor: pressed ? theme.accentSoft : theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 18, padding: 17, gap: 8,
             })}>
-            <Text style={{ color: theme.accent, fontSize: 14, fontWeight: '600' }}>{item.citation}</Text>
-            <Text style={{ color: theme.text, fontSize: 16, lineHeight: 24 }}>{item.title}</Text>
-            {'excerpt' in item && <Text numberOfLines={4} style={{ color: theme.secondary, fontSize: 13, lineHeight: 21 }}>{item.excerpt}</Text>}
-            <Text style={{ color: theme.muted, fontSize: 12 }}>{item.edition}</Text>
+            <Text verbatim style={{ color: theme.accent, fontSize: 14, fontWeight: '600' }}>{item.citation}</Text>
+            <Text verbatim style={{ color: theme.text, fontSize: 16, lineHeight: 24 }}>{item.title}</Text>
+            {'excerpt' in item && <Text verbatim numberOfLines={4} style={{ color: theme.secondary, fontSize: 13, lineHeight: 21 }}>{item.excerpt}</Text>}
+            <Text verbatim style={{ color: theme.muted, fontSize: 12 }}>{item.edition}</Text>
           </Pressable>)}
           <Text style={{ color: theme.secondary, fontSize: 12, lineHeight: 19, paddingVertical: 12 }}>База содержит тексты нормативных актов. Поиск не определяет применимость нормы к конкретному случаю. Для событий прошлых лет может потребоваться другая редакция.</Text>
         </> : error ? <View style={{ gap: 14 }}><Text style={{ color: theme.danger, lineHeight: 22 }}>{error}</Text><Button secondary onPress={() => setAttempt(v => v + 1)}>Повторить</Button></View>

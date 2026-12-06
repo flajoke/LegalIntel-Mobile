@@ -11,6 +11,8 @@ class SalaryService:
 
     def turn(self, conversation_id, message_id, state: dict | None, action: dict, description: str) -> dict:
         case = transition(state, action, description)
+        if action["kind"] in {"answer", "edit"} and case["status"] == "review":
+            case = transition(case, {"kind": "confirm"})
         case["corpus"] = self.knowledge.status()
         case["sources"] = self.knowledge.sources_for(case["answers"]) if case["status"] in {"review", "complete"} else []
         if case["status"] == "outside_scope":

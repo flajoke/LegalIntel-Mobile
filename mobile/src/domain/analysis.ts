@@ -7,6 +7,8 @@ export type AnalysisOptions = {
   payments: { date: string; amount: string }[];
 };
 export type SavedAnalysisOptions = { caseFingerprint: string; options: AnalysisOptions };
+export type AnalysisRequirement = { id: string; title: string; description: string; required: boolean; field: string | null;
+  kind: 'case_field' | 'deadline' | 'amount_basis' | 'payments' | 'confirmation' | 'reference' };
 export type AnalysisFinding = {
   id: string; title: string; status: 'supports' | 'attention' | 'missing' | 'info'; explanation: string;
   facts: { label: string; value: string }[]; source_ids: string[];
@@ -27,12 +29,17 @@ export type SalaryAnalysis = {
   next_steps: AnalysisItem[]; documents: AnalysisItem[]; lawyer_reasons: string[]; sources: LegalSource[];
   corpus: CorpusStatus; rules: { version: string; valid_from: string; checked_through: string; legal_reviewed: boolean };
   limitations: string[]; disclaimer: string;
+  options: AnalysisOptions; requirements: AnalysisRequirement[];
 };
 
 export const defaultAnalysisOptions = (): AnalysisOptions => ({ deadline_mode: 'unverified', amount_basis: 'unknown', payment_history_complete: false, payments: [] });
-export function caseFingerprint(value: SalaryCase): string {
+export function canPrepareLetter(analysis: SalaryAnalysis | null): boolean {
+  return !!analysis && ['possible_delay', 'paid_late'].includes(analysis.status)
+    && analysis.requirements.length === 0 && analysis.compensation.status === 'calculated';
+}
+export function caseFingerprint(value: Pick<SalaryCase, 'version' | 'description' | 'confirmed' | 'answers'> & { scenario?: string }): string {
   return JSON.stringify({ version: value.version, description: value.description, confirmed: value.confirmed,
-    answers: Object.fromEntries(Object.entries(value.answers).sort(([a], [b]) => a.localeCompare(b))) });
+    answers: Object.fromEntries(Object.entries(value.answers).sort(([a], [b]) => a.localeCompare(b))), ...(value.scenario ? { scenario: value.scenario } : {}) });
 }
 const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
 const strings = (v: Record<string, unknown>, keys: string[]) => keys.every(k => typeof v[k] === 'string');
@@ -52,6 +59,9 @@ function isItem(v: unknown): v is AnalysisItem {
   return record(v) && strings(v, ['id', 'title', 'text']) && texts(v.source_ids);
 }
 export function isSalaryAnalysis(v: unknown): v is SalaryAnalysis {
+  if (!record(v) || !isAnalysisOptions(v.options) || !Array.isArray(v.requirements) || !v.requirements.every(r => record(r)
+    && strings(r, ['id', 'title', 'description']) && typeof r.required === 'boolean' && (r.field === null || typeof r.field === 'string')
+    && ['case_field', 'deadline', 'amount_basis', 'payments', 'confirmation', 'reference'].includes(String(r.kind)))) return false;
   if (!record(v) || !strings(v, ['title', 'summary', 'data_quality_explanation', 'disclaimer']) || !iso(v.as_of_date)
     || !['needs_confirmation', 'outside_scope', 'needs_review', 'needs_facts', 'possible_delay', 'paid_late', 'no_delay_detected'].includes(String(v.status))
     || !['sufficient', 'limited', 'insufficient'].includes(String(v.data_quality)) || !texts(v.missing) || !texts(v.lawyer_reasons) || !texts(v.limitations)

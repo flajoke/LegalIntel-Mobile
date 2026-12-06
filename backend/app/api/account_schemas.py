@@ -3,7 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator, model_validator
 from typing import Annotated
 
-from app.api.schemas import SalaryCaseOut, SalaryAction, SourceExcerpt, CandidateOut, LegalSource
+from app.api.schemas import SalaryCaseOut, SalaryAction, SourceExcerpt, LegalSource
 from app.api.analysis_schemas import AnalysisOptions
 from app.api.document_schemas import LetterDetails
 
@@ -37,6 +37,10 @@ class SessionOut(Strict):
     expires_at: str
 
 
+from app.api.work_schemas import WorkAction, WorkCaseOut, RoutingState, WorkCandidate
+from app.domain.work_ai import TopicId
+
+
 class CloudMessage(Strict):
     id: str = Field(min_length=1, max_length=100)
     role: Literal["user", "assistant"]
@@ -48,12 +52,13 @@ class CloudMessage(Strict):
     mode: Literal["stub", "guided", "ai"] | None = None
     scenarioAction: SalaryAction | None = None
     aiAction: Literal["message", "accept", "dismiss", "confirm"] | None = None
+    workAction: WorkAction | None = None
     sources: list[SourceExcerpt] | None = Field(default=None, max_length=20)
 
     @model_validator(mode="before")
     @classmethod
     def no_optional_nulls(cls, value):
-        if isinstance(value, dict) and any(key in value and value[key] is None for key in ("error", "inReplyTo", "mode", "scenarioAction", "aiAction", "sources")):
+        if isinstance(value, dict) and any(key in value and value[key] is None for key in ("error", "inReplyTo", "mode", "scenarioAction", "aiAction", "workAction", "sources")):
             raise ValueError("Необязательные поля сообщения следует опускать, а не передавать null")
         return value
 
@@ -76,6 +81,7 @@ class CloudDocument(Strict):
     reviewed: bool
     warnings: list[str] = Field(max_length=30)
     sources: list[LegalSource] = Field(max_length=20)
+    scenario: TopicId | None = None
 
 
 class CloudConversation(Strict):
@@ -85,19 +91,33 @@ class CloudConversation(Strict):
     updatedAt: str = Field(max_length=50)
     draft: str = Field(max_length=20000)
     messages: list[CloudMessage] = Field(max_length=2000)
-    scenario: Literal["salary_delay"] | None = None
+    scenario: TopicId | None = None
     salaryCase: SalaryCaseOut | None = None
     assistantMode: Literal["ai", "guided"] | None = None
-    aiCandidates: list[CandidateOut] | None = Field(default=None, max_length=30)
+    aiCandidates: list[WorkCandidate] | None = Field(default=None, max_length=30)
+    workCase: WorkCaseOut | None = None
+    workRouting: RoutingState | None = None
     salaryAnalysis: SavedAnalysis | None = None
     documentDrafts: list[CloudDocument] | None = Field(default=None, max_length=10)
 
     @model_validator(mode="before")
     @classmethod
     def no_optional_nulls(cls, value):
-        if isinstance(value, dict) and any(key in value and value[key] is None for key in ("scenario", "salaryCase", "assistantMode", "aiCandidates", "salaryAnalysis", "documentDrafts")):
+        if isinstance(value, dict) and any(key in value and value[key] is None for key in ("scenario", "salaryCase", "workCase", "workRouting", "assistantMode", "aiCandidates", "salaryAnalysis", "documentDrafts")):
             raise ValueError("Необязательные поля чата следует опускать, а не передавать null")
         return value
+
+    @model_validator(mode="after")
+    def one_situation(self):
+        if self.salaryCase and self.workCase: raise ValueError("В чате не может быть двух активных ситуаций")
+        if self.workCase and self.scenario != self.workCase.scenario: raise ValueError("Тема чата не совпадает с ситуацией")
+        if self.salaryCase and self.scenario not in {None, "salary_delay"}: raise ValueError("Тема зарплатной ситуации не совпадает")
+        if self.aiCandidates:
+            from app.domain.cases.salary_delay import BY_FIELD
+            from app.domain.cases.work import CATALOG
+            fields = {q.field for q in CATALOG[self.workCase.scenario]} if self.workCase else set(BY_FIELD) - {"as_of_date"}
+            if any(c.field not in fields for c in self.aiCandidates): raise ValueError("Неизвестное поле предложенных сведений")
+        return self
 
 
 class CloudSettings(Strict):

@@ -3,7 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from app.api.schemas import StrictModel, SalaryStateIn, CorpusStatus, LegalSource
+from app.api.schemas import StrictModel, SalaryStateIn, CorpusStatus, LegalSource, AnswerValue
+from app.api.schemas import SalaryCaseOut
 
 IsoDate = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 Money = Annotated[str, StringConstraints(pattern=r"^\d{1,10}(?:\.\d{1,2})?$")]
@@ -26,6 +27,20 @@ class AnalysisRequest(BaseModel):
     conversation_id: UUID
     state: SalaryStateIn
     options: AnalysisOptions = Field(default_factory=AnalysisOptions)
+
+
+class AnalysisRefineRequest(AnalysisRequest):
+    answers: dict[str, AnswerValue] = Field(default_factory=dict, max_length=24)
+    confirm: bool = False
+
+
+class AnalysisRequirement(StrictModel):
+    id: str
+    title: str
+    description: str
+    kind: Literal["case_field", "deadline", "amount_basis", "payments", "confirmation", "reference"]
+    field: str | None
+    required: bool = True
 
 
 class AnalysisFact(StrictModel):
@@ -103,9 +118,16 @@ class SalaryAnalysisOut(StrictModel):
     rules: RuleReferenceOut
     limitations: list[str]
     disclaimer: str
+    options: AnalysisOptions
+    requirements: list[AnalysisRequirement]
 
 
 class AnalysisResponse(StrictModel):
     conversation_id: UUID
     analysis: SalaryAnalysisOut
     request_id: str
+
+
+class AnalysisRefineResponse(AnalysisResponse):
+    case: SalaryCaseOut
+    options: AnalysisOptions

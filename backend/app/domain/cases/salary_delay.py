@@ -44,8 +44,8 @@ QUESTIONS = (
     Question("settlement_requested", "Требование о расчёте", "Вы предъявляли работодателю требование о расчёте?", options=options(("yes", "Да"), ("no", "Нет"))),
     Question("settlement_request_date", "Дата требования о расчёте", "Когда вы предъявили требование о расчёте?", "date", "Укажите дату, которую можете подтвердить."),
     Question("period", "За какой период", "За какой период вам должны эту выплату?", "text", "Например: зарплата за сентябрь 2026. В этом диалоге разберём одну конкретную выплату."),
-    Question("due_date", "Срок выплаты", "Какого числа эта выплата должна была поступить?", "date", "Укажите срок с учётом переноса выходных, если он известен. Пример: 25.09.2026. Если срок неясен, выберите «Не знаю»."),
-    Question("due_source", "Откуда известен срок", "Где указан срок этой выплаты?", options=options(
+    Question("due_date", "Дата выплаты", "Какого числа эта выплата должна была поступить?", "date", "Укажите дату из договора или точную дату, когда деньги должны были поступить. Пример: 25.09.2026. Если дата неизвестна, выберите «Не знаю»."),
+    Question("due_source", "Где указана дата выплаты", "Где указана дата этой выплаты?", options=options(
         ("contract", "В договоре"), ("rules", "В правилах / коллективном договоре"), ("notice", "В сообщении работодателя"), ("assumed", "Это моя оценка"))),
     Question("expected_amount", "Сумма к получению", "Сколько вы должны были получить за эту выплату?", "money", "Сумма в рублях к получению на руки, после удержаний. Пример: 45000 или 45000,50."),
     Question("payment_status", "Что уже выплачено", "Какая часть этой выплаты уже поступила?", options=options(("none", "Ничего"), ("partial", "Часть суммы"), ("full", "Вся сумма"))),
@@ -56,12 +56,14 @@ QUESTIONS = (
     Question("employer_contact", "Обращение к работодателю", "Вы уже обращались к работодателю по поводу этой выплаты?", options=options(("written", "Письменно"), ("oral", "Устно"), ("no", "Ещё нет"))),
     Question("as_of_date", "Дата проверки", "На какую дату проверяем сведения?", "date", "Все полученные суммы укажите по состоянию на эту дату.", allow_unknown=False),
     Question("reported_delay_days", "Задержка с ваших слов", "Сколько дней задержки вы указали?", "text", "Это ваша оценка. Она не заменяет подтверждение установленной даты выплаты."),
+    Question("amount_basis", "Начисление суммы", "Эта сумма начислена работодателем к получению после удержаний?", options=options(("accrued", "Да, начислена к получению"))),
+    Question("deadline_mode", "Определение даты выплаты", "Как определена дата, когда деньги должны были поступить?", options=options(("already_adjusted", "Указана точная дата выплаты"), ("federal_five_day", "Дата рассчитывается по пятидневке"))),
 )
 BY_FIELD = {question.field: question for question in QUESTIONS}
 DEPENDENCIES = {
     "work_status": ("dismissal_date", "payment_type"),
     "payment_type": ("worked_last_day", "period", "due_date", "expected_amount", "payment_status"),
-    "due_date": ("due_source",), "expected_amount": ("received_amount",),
+    "due_date": ("due_source", "deadline_mode"), "due_source": ("deadline_mode",), "expected_amount": ("received_amount", "amount_basis"),
     "payment_status": ("received_amount", "last_payment_date"),
     "worked_last_day": ("settlement_requested", "settlement_request_date"),
     "settlement_requested": ("settlement_request_date",),
@@ -138,7 +140,7 @@ def normalize(question: Question, value: str | None) -> str | None:
 def applicable(answers: dict) -> list[Question]:
     result = []
     for q in QUESTIONS:
-        if q.field == "reported_delay_days" and q.field not in answers:
+        if q.field in {"reported_delay_days", "amount_basis", "deadline_mode"} and q.field not in answers:
             continue
         if q.field == "payment_type" and answers.get("work_status") == "working":
             q = replace(q, options=tuple(option for option in q.options if option.value != "settlement"))

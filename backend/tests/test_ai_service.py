@@ -55,7 +55,7 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         model = FixtureModel()  # A direct reply does not depend on stochastic extraction.
         service = AIService(model, self.knowledge)
         result = await self.turn(service, "да, конечно", history=self.asked())
-        self.assertEqual(model.calls, ["GroundedAnswer"])
+        self.assertEqual(model.calls, [])
         self.assertNotIn("jurisdiction", result["case"]["answers"])
         self.assertEqual(result["candidates"][0]["value"], "russia")
         self.assertEqual(result["candidates"][0]["evidence"], "да, конечно")
@@ -79,7 +79,7 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         result = await self.turn(AIService(model, self.knowledge), "да, конечно", history=[{
             "role": "assistant", "content": "Длинное пояснение. " * 150 + self.case["question"]["prompt"]}])
         self.assertEqual(result["candidates"][0]["value"], "russia")
-        self.assertEqual(model.calls, ["GroundedAnswer"])
+        self.assertEqual(model.calls, [])
 
     async def test_legal_question_is_answered_without_repeating_form_question(self):
         service = AIService(FixtureModel([extraction(kind="question")]), self.knowledge)
@@ -139,8 +139,8 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["candidates"]), len(facts))
         self.assertEqual(result["case"]["answers"], {"as_of_date": "2026-11-23"})
         accepted = await self.turn(service, "Сохранить", result["case"], result["candidates"], "accept")
-        self.assertEqual(accepted["case"]["status"], "review")
-        confirmed = await self.turn(service, "Подтвердить", accepted["case"], action="confirm")
+        self.assertEqual(accepted["case"]["status"], "complete")
+        confirmed = accepted
         self.assertTrue(confirmed["case"]["confirmed"])
         self.assertEqual(confirmed["case"]["metrics"]["remaining_amount"], "45000.00")
         self.assertEqual(confirmed["case"]["metrics"]["delay_days"], 13)

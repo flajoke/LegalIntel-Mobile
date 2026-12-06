@@ -4,6 +4,7 @@ import { isExcerpt, isSalaryAction, isSalaryCase, record } from '@/domain/salary
 import { isAIAction, isCandidate } from '@/domain/ai';
 import { isSavedAnalysisOptions } from '@/domain/analysis';
 import { isDocumentDraft, MAX_DOCUMENTS } from '@/domain/documents';
+import { isTopic, isWorkAction, isWorkCase, isWorkRouting } from '@/domain/work';
 
 const KEY = '@legalintel/chats/v3';
 const LEGACY_KEYS = ['@legalintel/chats/v2', '@legalintel/chats/v1'];
@@ -20,6 +21,7 @@ function validMessage(v: unknown): boolean {
     && (v.mode === undefined || ['stub', 'guided', 'ai'].includes(String(v.mode)))
     && (v.scenarioAction === undefined || isSalaryAction(v.scenarioAction))
     && (v.aiAction === undefined || isAIAction(v.aiAction))
+    && (v.workAction === undefined || isWorkAction(v.workAction))
     && (v.sources === undefined || (Array.isArray(v.sources) && v.sources.every(isExcerpt)));
 }
 export function decodeChatData(raw: string): StoredData {
@@ -28,8 +30,12 @@ export function decodeChatData(raw: string): StoredData {
     || !Array.isArray(v.conversations) || !v.conversations.every(c => record(c)
       && stringFields(c, ['id', 'title', 'createdAt', 'updatedAt', 'draft'])
       && Array.isArray(c.messages) && c.messages.every(validMessage)
-      && (c.scenario === undefined || c.scenario === 'salary_delay')
+      && (c.scenario === undefined || isTopic(c.scenario))
       && (c.salaryCase === undefined || isSalaryCase(c.salaryCase))
+      && (c.workCase === undefined || isWorkCase(c.workCase))
+      && (c.workCase === undefined || c.scenario === c.workCase.scenario)
+      && !(c.salaryCase && c.workCase)
+      && (c.workRouting === undefined || isWorkRouting(c.workRouting))
       && (c.assistantMode === undefined || ['ai', 'guided'].includes(String(c.assistantMode)))
       && (c.aiCandidates === undefined || (Array.isArray(c.aiCandidates) && c.aiCandidates.every(isCandidate)))
       && (c.salaryAnalysis === undefined || isSavedAnalysisOptions(c.salaryAnalysis))

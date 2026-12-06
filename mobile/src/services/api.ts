@@ -20,7 +20,7 @@ type ChatResponse = {
   message: { id: string; role: 'assistant'; content: string; created_at: string };
 };
 
-async function request(baseUrl: string, path: string, init: RequestInit, parentSignal?: AbortSignal, timeoutMs = 20000): Promise<unknown> {
+export async function request(baseUrl: string, path: string, init: RequestInit, parentSignal?: AbortSignal, timeoutMs = 20000): Promise<unknown> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   let timedOut = false;
@@ -113,6 +113,19 @@ export async function analyzeSalary(conversationId: string, value: SalaryCase, o
     throw new ApiError('Не удалось прочитать анализ выплаты. Обновите приложение и попробуйте ещё раз.');
   }
   return data.analysis;
+}
+
+export async function refineSalary(conversationId: string, value: SalaryCase, options: AnalysisOptions, answers: Record<string, string | null>, signal: AbortSignal): Promise<{
+  case: SalaryCase; options: AnalysisOptions; analysis: SalaryAnalysis;
+}> {
+  const data = await request(defaultApiUrl(), '/api/v1/salary-delay/analysis/refine', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conversation_id: conversationId,
+      state: { version: value.version, description: value.description, answers: value.answers, confirmed: value.confirmed }, options, answers, confirm: true }),
+  }, signal);
+  if (!record(data) || data.conversation_id !== conversationId || !isSalaryCase(data.case) || !isSalaryAnalysis(data.analysis)) {
+    throw new ApiError('Не удалось прочитать обновлённый расчёт. Попробуйте ещё раз.');
+  }
+  return { case: data.case, options: data.analysis.options, analysis: data.analysis };
 }
 
 export async function getLegalDocument(id: string, signal: AbortSignal): Promise<LegalDocument> {

@@ -2,7 +2,9 @@ import { useSyncExternalStore } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { accountRepository, chatRepository, decodeChatData, type ChatRepository } from '@/data/chatRepository';
 import { contextFor, emptyData, MAX_MESSAGE_LENGTH, type Conversation, type StoredData } from '@/domain/chat';
-import { defaultApiUrl, sendAITurn, sendChat, sendSalaryTurn } from '@/services/api';
+import { defaultApiUrl, sendChat, sendSalaryTurn } from '@/services/api';
+import { sendWorkTurn } from '@/services/work';
+import { topicTitles, type TopicId, type WorkAction, type WorkCase } from '@/domain/work';
 import { localDate, type SalaryAction } from '@/domain/salary';
 import type { AIAction } from '@/domain/ai';
 import { caseFingerprint, type AnalysisOptions } from '@/domain/analysis';
@@ -122,14 +124,24 @@ class ChatStore {
     return this.commit({ ...data, conversations: data.conversations.map(c => c.id === id
       ? { ...c, salaryAnalysis: { caseFingerprint: fingerprint, options } } : c) });
   };
+  saveSalaryRefinement = (id: string, fingerprint: string, value: import('@/domain/salary').SalaryCase, options: AnalysisOptions) => {
+    const data = this.snapshot.data;
+    const chat = data.conversations.find(c => c.id === id);
+    if (!chat?.salaryCase || this.inFlight.has(id) || chat.aiCandidates?.length || caseFingerprint(chat.salaryCase) !== fingerprint) return Promise.resolve(false);
+    return this.commit({ ...data, conversations: data.conversations.map(c => c.id === id ? {
+      ...c, salaryCase: value, aiCandidates: [], salaryAnalysis: { caseFingerprint: caseFingerprint(value), options },
+    } : c) });
+  };
   rename = (id: string, title: string) => this.commit({ ...this.snapshot.data,
     conversations: this.snapshot.data.conversations.map(chat => chat.id === id ? { ...chat, title: title.trim().slice(0, 80) || chat.title } : chat),
   });
   addDocumentDraft = (id: string, draft: DocumentDraft) => {
     const data = this.snapshot.data;
     const chat = data.conversations.find(c => c.id === id);
-    if (!chat?.salaryCase?.confirmed || this.inFlight.has(id) || !isDocumentDraft(draft)
-      || caseFingerprint(chat.salaryCase) !== draft.caseFingerprint || (chat.documentDrafts?.length ?? 0) >= MAX_DOCUMENTS) return Promise.resolve(false);
+    const value = chat?.workCase ?? chat?.salaryCase;
+    if (!chat || !value?.confirmed || this.inFlight.has(id) || chat.aiCandidates?.length || chat.workRouting || !isDocumentDraft(draft)
+      || (draft.scenario ?? 'salary_delay') !== (chat.workCase?.scenario ?? 'salary_delay')
+      || caseFingerprint(value) !== draft.caseFingerprint || (chat?.documentDrafts?.length ?? 0) >= MAX_DOCUMENTS) return Promise.resolve(false);
     if (chat.documentDrafts?.some(d => d.id === draft.id)) return Promise.resolve(false);
     return this.commit({ ...data, conversations: data.conversations.map(c => c.id === id
       ? { ...c, documentDrafts: [...(c.documentDrafts ?? []), draft] } : c) });
@@ -190,13 +202,35 @@ class ChatStore {
   sendSalaryAction = (action: SalaryAction, content: string) => this.enqueue(content, action);
   startAI = () => this.enqueue('Мне задерживают зарплату. Хочу разобраться в ситуации.', undefined, 'message');
   sendAIAction = (action: AIAction, content: string) => this.enqueue(content, undefined, action);
+  startWorkCase = (scenario: TopicId) => scenario === 'salary_delay' ? this.startSalaryCase()
+    : this.enqueue(`Хочу разобрать: ${topicTitles[scenario]}`, undefined, undefined, { kind: 'start', scenario });
+  sendWorkAction = (action: WorkAction, content: string) => this.enqueue(content, undefined, undefined, action);
+  chooseWorkTopic = async (scenario: TopicId) => {
+    const data = this.snapshot.data;
+    const chat = data.conversations.find(c => c.id === data.activeId);
+    if (!chat?.workRouting || this.inFlight.has(chat.id)) return;
+    if (chat.workRouting.requires_new_case) {
+      const time = new Date().toISOString(), id = randomUUID();
+      const next: Conversation = { id, title: topicTitles[scenario], createdAt: time, updatedAt: time, draft: '', assistantMode: 'ai',
+        messages: [{ id: randomUUID(), role: 'user', content: chat.workRouting.description.slice(0, 4000), createdAt: time, status: 'sent' }],
+        workRouting: { ...chat.workRouting, requires_new_case: false } };
+      if (!(await this.commit({ ...data, activeId: id, conversations: [next, ...data.conversations.map(c => c.id === chat.id ? { ...c, workRouting: undefined } : c)] }))) return;
+    }
+    await this.enqueue(topicTitles[scenario], undefined, undefined, { kind: 'select_topic', scenario });
+  };
+  saveWorkRefinement = (id: string, fingerprint: string, value: WorkCase) => {
+    const data = this.snapshot.data, chat = data.conversations.find(c => c.id === id);
+    if (!chat?.workCase || this.inFlight.has(id) || chat.aiCandidates?.length || chat.workRouting
+      || value.scenario !== chat.workCase.scenario || caseFingerprint(chat.workCase) !== fingerprint) return Promise.resolve(false);
+    return this.commit({ ...data, conversations: data.conversations.map(c => c.id === id ? { ...c, workCase: value } : c) });
+  };
   continueWithAI = (id: string) => {
     const chat = this.snapshot.data.conversations.find(c => c.id === id);
     if (!chat || this.inFlight.has(id) || chat.messages.at(-1)?.status === 'failed') return;
     void this.updateChat(id, c => ({ ...c, assistantMode: 'ai' }));
   };
 
-  private async enqueue(content: string, action?: SalaryAction, aiAction?: AIAction) {
+  private async enqueue(content: string, action?: SalaryAction, aiAction?: AIAction, workAction?: WorkAction) {
     if (!this.snapshot.ready) return;
     const data = this.snapshot.data;
     const current = data.conversations.find(c => c.id === data.activeId);
@@ -210,10 +244,10 @@ class ChatStore {
     const messageId = randomUUID();
     const controller = new AbortController();
     this.inFlight.set(chat.id, { messageId, controller });
-    const nextChat: Conversation = { ...chat, scenario: action || aiAction ? 'salary_delay' : chat.scenario,
-      assistantMode: aiAction ? 'ai' : chat.assistantMode ?? 'guided', updatedAt: time, draft: '', messages: [...chat.messages, {
+    const nextChat: Conversation = { ...chat, scenario: action ? 'salary_delay' : chat.scenario,
+      assistantMode: workAction?.kind === 'start' ? 'guided' : aiAction ? 'ai' : chat.assistantMode ?? 'guided', updatedAt: time, draft: '', messages: [...chat.messages, {
       id: messageId, role: 'user' as const, content, createdAt: time, status: 'pending' as const,
-      scenarioAction: action, aiAction,
+      scenarioAction: action, aiAction, workAction,
     }] };
     const saved = await this.commit({ ...data, activeId: chat.id, newDraft: current ? data.newDraft : '',
       conversations: current ? data.conversations.map(c => c.id === chat.id ? nextChat : c) : [nextChat, ...data.conversations],
@@ -247,11 +281,7 @@ class ChatStore {
       const chat = data.conversations.find(c => c.id === id);
       const message = chat?.messages.find(m => m.id === messageId);
       if (!chat || !message) return;
-      const result = message.aiAction ? await sendAITurn(defaultApiUrl(), {
-        conversation_id: id, client_message_id: messageId, message: message.content, action: message.aiAction,
-        state: chat.salaryCase, candidates: chat.aiCandidates ?? [], as_of_date: localDate(),
-        history: contextFor(chat.messages.slice(0, chat.messages.indexOf(message))),
-      }, controller.signal) : message.scenarioAction ? await sendSalaryTurn(defaultApiUrl(), {
+      const result = message.aiAction || message.workAction ? await sendWorkTurn(chat, message, controller.signal) : message.scenarioAction ? await sendSalaryTurn(defaultApiUrl(), {
         conversation_id: id, client_message_id: messageId, message: message.content,
         action: message.scenarioAction, state: chat.salaryCase,
       }, controller.signal) : await sendChat(defaultApiUrl(), {
@@ -260,8 +290,10 @@ class ChatStore {
       }, controller.signal);
       if (!isCurrent()) return;
       await this.updateChat(id, c => ({ ...c, updatedAt: new Date().toISOString(),
-        salaryCase: result.mode === 'guided' || result.mode === 'ai' ? result.case : c.salaryCase,
-        aiCandidates: result.mode === 'ai' ? result.candidates : result.mode === 'guided' ? [] : c.aiCandidates, messages: [
+        ...('work_case' in result ? { salaryCase: result.case ?? undefined, workCase: result.work_case ?? undefined, scenario: result.scenario ?? undefined,
+          workRouting: result.routing ?? undefined, aiCandidates: result.candidates } : {
+          salaryCase: result.mode === 'guided' ? result.case : c.salaryCase,
+          aiCandidates: result.mode === 'guided' ? [] : c.aiCandidates }), messages: [
         ...c.messages.filter(m => m.inReplyTo !== messageId).map(m =>
           m.id === messageId ? { ...m, status: 'sent' as const, error: undefined } : m),
         { id: result.message.id, role: 'assistant', content: result.message.content,

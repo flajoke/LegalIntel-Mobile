@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -46,7 +47,7 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  return <GestureHandlerRootView style={{ flex: 1 }}><SafeAreaProvider><ThemeProvider><AuthGate><RootNavigator /></AuthGate></ThemeProvider></SafeAreaProvider></GestureHandlerRootView>;
+  return <GestureHandlerRootView style={{ flex: 1, width: '100%', minWidth: 0, minHeight: 0 }}><SafeAreaProvider style={{ flex: 1, minWidth: 0 }}><ThemeProvider><AuthGate><RootNavigator /></AuthGate></ThemeProvider></SafeAreaProvider></GestureHandlerRootView>;
 }
 
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {

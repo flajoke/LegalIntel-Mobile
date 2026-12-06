@@ -27,14 +27,15 @@ class AIService:
         self.lock = asyncio.Lock()
 
     async def turn(self, conversation_id, message_id, message: str, state: dict | None,
-                   candidates: list[dict], action: str, history: list[dict], as_of_date: str | None) -> dict:
-        self.model.ensure_configured()
+                   candidates: list[dict], action: str, history: list[dict], as_of_date: str | None, *, extraction: Extraction | None = None) -> dict:
+        if action == "message" and extraction is None:
+            self.model.ensure_configured()
         if self.lock.locked():
             raise AIError("ai_busy", "AI обрабатывает другой запрос. Повторите отправку после его завершения.", 429)
         async with self.lock:
-            return await self._turn(conversation_id, message_id, message, state, candidates, action, history, as_of_date)
+            return await self._turn(conversation_id, message_id, message, state, candidates, action, history, as_of_date, extraction)
 
-    async def _turn(self, conversation_id, message_id, message, state, candidates, action, history, as_of_date):
+    async def _turn(self, conversation_id, message_id, message, state, candidates, action, history, as_of_date, supplied_extraction=None):
         bounded_history, characters = [], 0
         for item in reversed(history):
             if len(bounded_history) >= 4 or characters >= 1800:
@@ -58,7 +59,9 @@ class AIService:
             fields = [{"field": q.field, "label": q.label, "kind": q.kind,
                        "options": [{"value": o.value, "label": o.label} for o in q.options]} for q in QUESTIONS if q.field != "as_of_date"]
             direct = short_reply(message, case, history, pending)
-            if direct is not None:
+            if supplied_extraction is not None:
+                extraction = supplied_extraction
+            elif direct is not None:
                 extraction = Extraction.model_validate({"intent": "salary_delay", "message_kind": "facts", "facts": [direct]})
             else:
                 extraction = await self.model.generate([
@@ -110,6 +113,8 @@ class AIService:
                 labels = ", ".join(BY_FIELD[field].label for field in sorted(inactive))
                 raise CaseInputError(f"Для полей «{labels}» сначала уточните вид выплаты, её статус и оформление ситуации. Можно дописать уточнение в чате или не сохранять предложенные сведения.")
             case = transition({**minimal_state(case), "answers": answers, "confirmed": False}, {"kind": "refresh"})
+            if case["status"] == "review":
+                case = transition(minimal_state(case), {"kind": "confirm"})
             pending = []
         elif action == "dismiss":
             pending = []
@@ -120,30 +125,33 @@ class AIService:
         else:
             raise CaseInputError("Неизвестное действие AI-диалога.")
 
-        needs_sources = message_kind == "question" or case["status"] in {"review", "complete"} or (action == "message" and direct is None and message_kind == "facts")
-        sources = self.retrieve(message, case["answers"]) if needs_sources and case["status"] != "outside_scope" and intent == "salary_delay" else []
-        fact_update = "proposed" if pending else {"accept": "saved", "dismiss": "dismissed", "confirm": "confirmed"}.get(action, "none")
-        next_question = case["question"] if not pending and message_kind == "facts" and intent == "salary_delay" else None
-        generated = await self.model.generate([
-            {"role": "system", "content": ANSWER},
-            {"role": "user", "content": json.dumps({
-                "latest_message": message, "action": action, "intent": intent, "message_kind": message_kind,
-                "fact_update": fact_update, "history": history[-6:],
-                "confirmed_facts": case["summary"], "proposed_facts": [{"field": p["field"], "value": p["value"]} for p in pending], "case_status": case["status"],
-                "next_question": next_question, "supplied_sources": [
-                    {k: s[k] for k in ("chunk_id", "citation", "edition", "excerpt")} for s in sources],
-            }, ensure_ascii=False)},
-        ], GroundedAnswer)
-        # The server, rather than a free-form acknowledgement, reports whether facts were saved.
+        # These acknowledgements are determined by validated state transitions.
+        # Saving or confirming facts must not depend on provider availability/quota.
         acknowledgement = {"accept": "Сведения сохранены.", "dismiss": "Предложенные сведения не сохранены.",
                            "confirm": "Сведения подтверждены."}.get(action)
         if pending and message_kind == "facts":
             acknowledgement = "Я выделил сведения из вашего сообщения. Они пока не сохранены в кейсе."
-        if acknowledgement:
-            generated = generated.model_copy(update={"acknowledgement": acknowledgement})
+        deterministic = action != "message" or direct is not None or (bool(pending) and message_kind == "facts")
+        needs_sources = not deterministic and (message_kind == "question" or case["status"] in {"review", "complete"} or message_kind == "facts")
+        sources = self.retrieve(message, case["answers"]) if needs_sources and case["status"] != "outside_scope" and intent == "salary_delay" else []
+        fact_update = "proposed" if pending else {"accept": "saved", "dismiss": "dismissed", "confirm": "confirmed"}.get(action, "none")
+        next_question = case["question"] if not pending and message_kind == "facts" and intent == "salary_delay" else None
+        if deterministic:
+            generated = GroundedAnswer(acknowledgement=acknowledgement or "Проверьте сведения в карточке ниже.", explanations=[])
+        else:
+            generated = await self.model.generate([
+                {"role": "system", "content": ANSWER},
+                {"role": "user", "content": json.dumps({
+                    "latest_message": message, "action": action, "intent": intent, "message_kind": message_kind,
+                    "fact_update": fact_update, "history": history[-6:],
+                    "confirmed_facts": case["summary"], "proposed_facts": [{"field": p["field"], "value": p["value"]} for p in pending], "case_status": case["status"],
+                    "next_question": next_question, "supplied_sources": [
+                        {k: s[k] for k in ("chunk_id", "citation", "edition", "excerpt")} for s in sources],
+                }, ensure_ascii=False)},
+            ], GroundedAnswer)
         text, used_sources = self.render(generated, sources)
         if pending:
-            text += "\n\nЯ выделил сведения из ваших слов. Проверьте карточку ниже: они сохранятся только после подтверждения. Можно дописать уточнение в чат."
+            text += "\n\nПроверьте карточку ниже и нажмите «Сохранить сведения». Если что-то не так, напишите уточнение в чат."
         elif case["status"] == "outside_scope":
             text += "\n\nТекущий сценарий рассчитан на работу в России. Страну можно исправить в сведениях по выплате."
         elif next_question:
@@ -151,7 +159,7 @@ class AIService:
         elif case["status"] == "review" and message_kind == "facts":
             text += "\n\nСведения собраны. Проверьте их в карточке и подтвердите."
         elif case["status"] == "complete":
-            text += "\n\nСведения подтверждены. Это справочное объяснение источников. Предварительная оценка доступна отдельно по кнопке «Посмотреть анализ выплаты»."
+            text += "\n\nМожно открыть анализ выплаты или подготовить обращение по этому чату."
         if warnings:
             text += "\n\n" + " ".join(dict.fromkeys(warnings))
         case["corpus"] = self.knowledge.status()

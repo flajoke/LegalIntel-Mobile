@@ -64,7 +64,7 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     reply_mode: Literal["stub"]
-    capabilities: list[str] = ["salary_delay_v1", "knowledge_fts5", "ai_chat_v1", "salary_analysis_v1", "salary_documents_v1", "accounts_v1", "account_sync_v1"]
+    capabilities: list[str] = ["salary_delay_v1", "knowledge_fts5", "ai_chat_v1", "salary_analysis_v1", "salary_documents_v1", "accounts_v1", "account_sync_v1", "employment_intake_v1", "dismissal_dispute_v1", "work_conditions_v1"]
 
 
 class StrictModel(BaseModel):

@@ -16,6 +16,6 @@ export default function ChatLayout() {
     headerShown: false, drawerType: width >= 1000 ? 'permanent' : 'front',
     drawerStyle: { width: width >= 1000 ? 300 : Math.min(width * 0.86, 340), backgroundColor: theme.sidebar },
     overlayColor: theme.scrim, swipeEdgeWidth: 32, swipeEnabled: !theme.reduceMotion,
-    sceneStyle: { backgroundColor: theme.background },
+    sceneStyle: { backgroundColor: theme.background, minWidth: 0, overflow: 'hidden' },
   }}><Drawer.Screen name="index" options={{ title: 'LegalIntel' }} /></Drawer>;
 }
