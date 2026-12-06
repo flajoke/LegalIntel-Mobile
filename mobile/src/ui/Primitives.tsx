@@ -1,5 +1,6 @@
 import { useState, type ComponentProps, type PropsWithChildren } from 'react';
-import { Image, Modal, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Image, Modal, Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '@/ui/Text';
 import Feather from '@expo/vector-icons/Feather';
 import { BlurView } from 'expo-blur';
 import { useTheme } from './theme';

@@ -251,4 +251,4 @@ class AccountASGITests(unittest.IsolatedAsyncioTestCase):
             "candidates": [{key: c[key] for key in ("field", "value", "evidence")} for c in value["candidates"]]})
         self.assertEqual(accepted.status_code, 200, accepted.text)
         self.assertEqual(accepted.json()["case"]["answers"]["jurisdiction"], "russia")
-        self.assertEqual(model.calls, ["Extraction", "GroundedAnswer", "GroundedAnswer"])
+        self.assertEqual(model.calls, ["Extraction"])

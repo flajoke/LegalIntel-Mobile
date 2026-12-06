@@ -125,6 +125,9 @@ class KnowledgeRepository:
         if answers.get("work_status") == "working":
             ids.append("tk-142")
         ids += ["tk-62", "tk-356", "koap-5.27", "uk-145.1"]
+        return self.sources_by_ids(ids)
+
+    def sources_by_ids(self, ids: list[str]) -> list[dict]:
         with self.connection() as connection:
             result = []
             for document_id in dict.fromkeys(ids):
@@ -142,6 +145,9 @@ class KnowledgeRepository:
             "неплат": ["невыплат"], "неофициал": ["договор", "допущен"],
             "процент": ["компенсац"], "жалоб": ["инспекц", "защит"],
             "гпх": ["гражданско", "трудовыми"], "иск": ["суд", "обращен"],
+            "увол": ["увольнен", "приказ"], "уволь": ["увольнен", "договор"],
+            "переработ": ["сверхуроч", "рабоч", "время"], "сокращ": ["числен", "штат"],
+            "услов": ["изменен", "договор"],
         }
         terms = set(words)
         for word in words:

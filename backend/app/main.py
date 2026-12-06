@@ -14,6 +14,7 @@ from app.api.account_routes import router as account_router
 from app.api.auth import get_accounts
 from app.infrastructure.accounts import AccountError
 from app.api.document_routes import router as document_router
+from app.api.work_routes import router as work_router
 from app.api.dependencies import get_knowledge
 from app.core.config import get_settings
 from app.domain.ai import AIError
@@ -31,7 +32,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=__version__,
-    description="LegalIntel: сбор подтверждённых фактов, AI/RAG и отдельная предварительная оценка выплаты по детерминированным правилам без LLM.",
+    description="LegalIntel: сбор подтверждённых фактов, AI/RAG и предварительный разбор выплат, споров об увольнении, условий труда и рабочего времени.",
     lifespan=lifespan,
 )
 logger = logging.getLogger("legalintel")
@@ -65,7 +66,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type", "Authorization", "X-Account-ID"],
-    expose_headers=["X-Request-ID"],
+    expose_headers=["X-Request-ID", "Retry-After"],
 )
 
 
@@ -85,11 +86,15 @@ async def http_error(request: Request, exc: HTTPException):
 
 @app.exception_handler(AIError)
 async def ai_error(request: Request, exc: AIError):
-    return error_response(request, exc.status, exc.code, str(exc))
+    response = error_response(request, exc.status, exc.code, str(exc))
+    if exc.retry_after is not None:
+        response.headers["Retry-After"] = str(exc.retry_after)
+    return response
 
 
 app.include_router(router)
 app.include_router(document_router)
+app.include_router(work_router)
 app.include_router(system_router)
 app.include_router(account_router)
 

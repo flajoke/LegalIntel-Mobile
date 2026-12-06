@@ -1,16 +1,53 @@
 """User-reviewable templates, never an autonomous submission or a legal verdict."""
 from datetime import date
 from decimal import Decimal
-import re
 
-from app.domain.cases.salary_delay import CaseInputError, parse_date
+from app.domain.cases.salary_delay import CaseInputError, parse_date, today
 
-TEMPLATE_VERSION = "salary-letters-v1"
+TEMPLATE_VERSION = "salary-letters-v2"
 TITLES = {
     "employer": "Заявление о проверке и выплате причитающихся сумм",
     "labor_inspectorate": "Обращение о проверке соблюдения трудовых прав",
 }
-PLACEHOLDER = re.compile(r"\[Укажите[^\]\n]*\]", re.IGNORECASE)
+
+
+def can_prepare_letter(analysis: dict) -> bool:
+    return (analysis["status"] in {"possible_delay", "paid_late"}
+            and not analysis.get("requirements")
+            and analysis["compensation"]["status"] == "calculated")
+
+
+def validate_details(details, template):
+    document_date = parse_date(details["document_date"])
+    if not 1900 <= document_date.year <= 2100: raise CaseInputError("Проверьте дату обращения")
+    if document_date > today(): raise CaseInputError("Дата обращения не может быть в будущем")
+    details = {key: clean_text(value) if isinstance(value, str) else value for key, value in details.items()}
+    required = {"employer_name": "наименование работодателя", "employer_address": "адрес работодателя",
+                "applicant_name": "ФИО заявителя", "applicant_address": "почтовый адрес заявителя для ответа"}
+    if template == "labor_inspectorate": required["inspectorate_name"] = "наименование территориальной инспекции труда"
+    missing = [label for key, label in required.items() if not details.get(key)]
+    if missing: raise CaseInputError("Заполните обязательные поля: " + "; ".join(missing))
+    return details, document_date
+
+
+def blank_template(template: str) -> str:
+    if template not in TITLES: raise CaseInputError("Неизвестный образец обращения.")
+    recipient = "Наименование работодателя" if template == "employer" else "Наименование территориальной инспекции труда"
+    request = ("Прошу проверить начисления и выплатить причитающиеся суммы, а также рассмотреть вопрос о компенсации за задержку по статье 236 ТК РФ."
+               if template == "employer" else "Прошу проверить изложенные обстоятельства и принять меры в пределах компетенции государственной инспекции труда.")
+    return (f"Кому: {recipient} ____________________\nАдрес: ____________________\n"
+            "От: ФИО ____________________\nАдрес для ответа: ____________________\nКонтакт: ____________________\n\n"
+            f"{TITLES[template]}\n\n"
+            "Я работаю/работал(а) у ____________________ по трудовому договору.\n"
+            "Период и вид выплаты: ____________________\nУстановленная дата выплаты: ____________________\n"
+            "Основание срока (договор/локальные правила): ____________________\n"
+            "Начисленная сумма к получению: ____________________ руб.\n"
+            "Полученные суммы и даты: ____________________\n"
+            "Обстоятельства задержки: ____________________\n\n"
+            f"{request}\nПрошу предоставить письменный ответ.\n\n"
+            "Приложения: ____________________\nДата: ____________________\nПодпись: ____________________\n\n"
+            "Образец для самостоятельного заполнения. Не является утверждённой государственной формой. "
+            "Перед подачей проверьте факты, требования и актуальность правовых оснований.")
 
 
 def clean_text(text: str) -> str:
@@ -24,8 +61,6 @@ def validate_export(text: str) -> str:
     text = clean_text(text)
     if not 80 <= len(text) <= 30000:
         raise CaseInputError("Текст обращения должен содержать от 80 до 30000 символов.")
-    if PLACEHOLDER.search(text):
-        raise CaseInputError("Перед экспортом заполните все пропуски вида [Укажите ...] в тексте обращения.")
     return text
 
 
@@ -41,24 +76,17 @@ def build_letter(case: dict, details: dict, template: str, analysis: dict) -> di
     answers = case["answers"]
     if answers.get("jurisdiction") != "russia" or answers.get("employment_type") != "employment":
         raise CaseInputError("Эти шаблоны предназначены для подтверждённых сведений о трудовом договоре и работе в России. При ГПХ или неоформленной работе нужен отдельный разбор.")
-    document_date = parse_date(details["document_date"])
-    if not 1900 <= document_date.year <= 2100:
-        raise CaseInputError("Проверьте дату обращения.")
-    details = {key: clean_text(value) if isinstance(value, str) else value for key, value in details.items()}
-    missing = []
+    if not can_prepare_letter(analysis):
+        if analysis["status"] == "no_delay_detected":
+            raise CaseInputError("По указанным датам задержка не выявлена — обращение о задержке пока не требуется")
+        raise CaseInputError("Сначала дополните сведения и получите анализ выплаты")
+    details, document_date = validate_details(details, template)
 
-    def field(key, label):
-        value = details.get(key, "")
-        if not value:
-            missing.append(label)
-            return f"[Укажите {label}]"
-        return value
-
-    employer = field("employer_name", "наименование работодателя")
-    employer_address = field("employer_address", "адрес работодателя")
-    applicant = field("applicant_name", "ФИО заявителя")
-    address = field("applicant_address", "почтовый адрес заявителя для ответа")
-    recipient = employer if template == "employer" else field("inspectorate_name", "наименование территориальной инспекции труда")
+    employer = details["employer_name"]
+    employer_address = details["employer_address"]
+    applicant = details["applicant_name"]
+    address = details["applicant_address"]
+    recipient = employer if template == "employer" else details["inspectorate_name"]
     lines = [f"Кому: {recipient}"]
     if template == "employer":
         lines.append(f"Адрес: {employer_address}")
@@ -126,11 +154,11 @@ def build_letter(case: dict, details: dict, template: str, analysis: dict) -> di
     text = "\n".join(lines)
     if len(text) > 30000:
         raise CaseInputError("Черновик получился слишком длинным. Сократите дополнительные сведения и реквизиты.")
-    warnings = ["Проверьте факты, реквизиты и текст перед экспортом. Файл сам по себе не подаёт обращение; для бумажной подачи нужна ваша подпись.",
+    warnings = ["Файл не отправляет обращение автоматически. Для бумажной подачи поставьте подпись.",
                 "Перечень приложений не прикрепляет файлы. При подаче приложите документы самостоятельно."]
     if analysis["status"] not in {"possible_delay", "paid_late", "no_delay_detected"}:
         warnings.append("Автоматическая оценка не завершена или требует проверки. Шаблон просит сверить факты и не утверждает наличие нарушения.")
     if template == "labor_inspectorate":
         warnings.append("Для электронной подачи используйте официальный сервис с идентификацией, например «Онлайнинспекция.рф» или Госуслуги. Экспорт файла и отправка обычного email не заменяют подачу через такой сервис.")
-    return {"title": TITLES[template], "text": text, "missing": list(dict.fromkeys(missing)), "warnings": warnings,
+    return {"title": TITLES[template], "text": text, "missing": [], "warnings": warnings,
             "source_ids": list(dict.fromkeys(source_ids)), "template_version": TEMPLATE_VERSION}

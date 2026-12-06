@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -20,4 +20,4 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.infrastructure.documents" = ["fonts/*"]
-"app.domain.rules" = ["reference_data.json"]
+"app.domain.rules" = ["reference_data.json", "work_reference.json"]

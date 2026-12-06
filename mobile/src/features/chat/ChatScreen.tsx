@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { router, useNavigation } from 'expo-router';
 import type { DrawerNavigationProp } from 'expo-router/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { MAX_MESSAGE_LENGTH, type Message } from '@/domain/chat';
 import { chatStore, useChatState } from '@/state/chatStore';
-import { Button, Chrome, Icon, IconButton, LegalMark } from '@/ui/Primitives';
+import { Button, Chrome, Dialog, Icon, IconButton, LegalMark } from '@/ui/Primitives';
 import { useTheme } from '@/ui/theme';
 import type { SalaryAction } from '@/domain/salary';
 import { answerLabel, QuestionForm } from '@/features/salary/QuestionForm';
@@ -15,11 +16,12 @@ import { MessageRow } from './MessageRow';
 import { AICandidates } from './AICandidates';
 import type { AIAction } from '@/domain/ai';
 import { SyncStatus } from '@/features/account/AccountPanel';
+import { topicTitles, type TopicId } from '@/domain/work';
 
 const suggestions = [
   { title: 'Задерживают зарплату', description: 'Разобраться шаг за шагом', icon: 'credit-card' as const, prompt: 'Мне задерживают зарплату. Хочу разобраться, что делать.' },
-  { title: 'Выплатили только часть', description: 'Уточнить суммы и сроки', icon: 'briefcase' as const, prompt: 'Мне выплатили только часть зарплаты. ' },
-  { title: 'Расчёт при увольнении', description: 'Собрать сведения о выплате', icon: 'file-text' as const, prompt: 'Меня уволили, но окончательный расчёт ещё не выплатили. ' },
+  { title: 'Споры по увольнению', description: 'Разобраться с основанием и процедурой', icon: 'briefcase' as const, prompt: 'Хочу разобраться с увольнением. ' },
+  { title: 'Условия и переработки', description: 'Договор, график и дополнительная работа', icon: 'clock' as const, prompt: 'Есть вопрос об условиях работы или переработках. ' },
 ];
 
 export function ChatScreen() {
@@ -32,6 +34,7 @@ export function ChatScreen() {
   const list = useRef<FlatList<Message>>(null);
   const nearBottom = useRef(true);
   const [showBottom, setShowBottom] = useState(false);
+  const [pickingTopic, setPickingTopic] = useState(false);
   const chat = data.conversations.find(c => c.id === data.activeId);
   const draft = chat?.draft ?? data.newDraft;
   const messages = chat?.messages ?? [];
@@ -41,10 +44,11 @@ export function ChatScreen() {
   const tooLong = draft.trim().length > MAX_MESSAGE_LENGTH;
   const top = insets.top + 68;
   const salary = chat?.salaryCase;
+  const currentCase = chat?.workCase ?? salary;
   const aiMode = chat?.assistantMode === 'ai';
-  const guided = chat?.scenario === 'salary_delay' && !aiMode;
+  const guided = !!chat?.scenario && !aiMode;
   const candidates = chat?.aiCandidates ?? [];
-  const question = salary?.question;
+  const question = currentCase?.question;
   const aiAction = (action: AIAction, label: string) => {
     if (pending || failed) return;
     nearBottom.current = true; Keyboard.dismiss();
@@ -54,7 +58,10 @@ export function ChatScreen() {
     if (pending || failed) return;
     nearBottom.current = true; Keyboard.dismiss();
     void Haptics.selectionAsync().catch(() => undefined);
-    if (aiMode && action.kind === 'confirm') void chatStore.sendAIAction('confirm', label);
+    if (chat?.workCase) {
+      if (action.kind === 'answer' || action.kind === 'edit' || action.kind === 'confirm') void chatStore.sendWorkAction({ kind: action.kind, field: action.field, value: action.value }, label);
+    }
+    else if (aiMode && action.kind === 'confirm') void chatStore.sendAIAction('confirm', label);
     else void chatStore.sendSalaryAction(action, label);
   };
 
@@ -77,7 +84,7 @@ export function ChatScreen() {
           Keyboard.dismiss(); if (theme.reduceMotion) router.push('/history'); else navigation.openDrawer();
         }} /> : <View style={{ width: 44 }} />}
         <View style={styles.headerTitle}><Text accessibilityRole="header" style={[styles.brand, { color: theme.text }]}>LegalIntel</Text>
-          <Text style={[styles.headerCaption, { color: theme.secondary }]} numberOfLines={1}>{chat?.title ?? 'Новый диалог'}</Text></View>
+          <Text verbatim style={[styles.headerCaption, { color: theme.secondary }]} numberOfLines={1}>{chat?.scenario ? topicTitles[chat.scenario] : 'Новый диалог'}</Text></View>
         <IconButton name="edit" label="Новый чат" onPress={() => { chatStore.select(null); input.current?.focus(); }} />
       </View>
     </Chrome>
@@ -86,11 +93,10 @@ export function ChatScreen() {
       <View style={styles.welcome}>
         <LegalMark size={54} />
         <Text style={[styles.welcomeTitle, { color: theme.text }]}>С чего начнём?</Text>
-        <Text style={[styles.welcomeSubtitle, { color: theme.secondary }]}>Опишите ситуацию своими словами.</Text>
+        <Text style={[styles.welcomeSubtitle, { color: theme.secondary }]}>Опишите, что произошло на работе и чего вы хотите добиться</Text>
         <View style={styles.suggestions}>{suggestions.map(suggestion => <Pressable key={suggestion.title} accessibilityRole="button"
-          accessibilityLabel={suggestion.title} accessibilityHint={suggestion.icon === 'credit-card' ? 'Начать диалог с AI' : 'Добавит пример вопроса в поле ввода'} onPress={() => {
-            if (suggestion.icon === 'credit-card') void chatStore.startAI();
-            else { chatStore.setDraft(suggestion.prompt); input.current?.focus(); }
+          accessibilityLabel={suggestion.title} accessibilityHint="Добавит начало вопроса в поле ввода" onPress={() => {
+            chatStore.setDraft(suggestion.prompt); input.current?.focus();
           }}
           style={({ pressed }) => [styles.suggestion, { backgroundColor: pressed ? theme.accentSoft : theme.surface, borderColor: theme.border, transform: [{ scale: pressed ? 0.985 : 1 }] }]}>
           <View style={[styles.suggestionIcon, { backgroundColor: theme.accentSoft }]}><Icon name={suggestion.icon} size={19} color={theme.accent} /></View>
@@ -99,8 +105,8 @@ export function ChatScreen() {
           <Icon name="arrow-up-left" size={17} color={theme.muted} />
         </Pressable>)}</View>
         <View style={{ width: '100%', gap: 8, marginTop: 18 }}>
-          <Button secondary onPress={() => void chatStore.startSalaryCase()}>Разобрать без AI</Button>
-          <Text style={{ color: theme.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>Пошаговая анкета и анализ выплаты без подключения модели.</Text>
+          <Button secondary onPress={() => setPickingTopic(true)}>Заполнить анкету</Button>
+          <Text style={{ color: theme.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center' }}>Выберите тему и ответьте на вопросы</Text>
         </View>
       </View>
     </ScrollView> : <View style={styles.history}>
@@ -120,10 +126,17 @@ export function ChatScreen() {
         ListFooterComponent={<>
           {pending && <View style={styles.waiting} accessibilityLiveRegion="polite"><LegalMark size={27} />
             <ActivityIndicator size="small" color={theme.accent} /><Text style={{ color: theme.secondary, fontSize: 14 }}>Ожидаю ответ…</Text></View>}
-          {aiMode && <AICandidates values={candidates} disabled={!!pending || !!failed} onAction={aiAction} />}
-          {salary && <SalarySummary key={chat?.id} value={salary} disabled={!!pending || !!failed || !!candidates.length} onAction={answer}
+          {!!chat?.workRouting && <View style={{ padding: 18, width: '100%', maxWidth: 730, alignSelf: 'center', gap: 10 }}>
+            {!chat.workRouting.outside_scope && <>
+              <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>{chat.workRouting.requires_new_case ? 'Начать отдельный разбор' : 'Выберите тему'}</Text>
+              {(chat.workRouting.topics.length ? chat.workRouting.topics : Object.keys(topicTitles) as TopicId[]).map(topic => <Button key={topic} secondary disabled={!!pending || !!failed} onPress={() => void chatStore.chooseWorkTopic(topic)}>{topicTitles[topic]}</Button>)}
+            </>}
+            {!!currentCase && <Button secondary disabled={!!pending || !!failed} onPress={() => void chatStore.sendWorkAction({ kind: 'dismiss_routing' }, 'Продолжить текущий разбор')}>Продолжить текущий разбор</Button>}
+          </View>}
+          {aiMode && !chat?.workRouting && <AICandidates values={candidates} disabled={!!pending || !!failed} onAction={aiAction} />}
+          {currentCase && <SalarySummary key={chat?.id} value={currentCase} disabled={!!pending || !!failed || !!candidates.length || !!chat?.workRouting} onAction={answer}
             onAnalyze={() => { if (chat) router.push({ pathname: '/analysis', params: { conversationId: chat.id } }); }}
-            onDocuments={chat?.documentDrafts?.length || (salary.confirmed && salary.answers.jurisdiction === 'russia' && salary.answers.employment_type === 'employment')
+            onDocuments={chat?.documentDrafts?.length || (currentCase.confirmed && currentCase.answers.jurisdiction === 'russia' && currentCase.answers.employment_type === 'employment')
               ? () => { if (chat) router.push({ pathname: '/documents', params: { conversationId: chat.id } }); } : undefined} />}
         </>}
       />
@@ -141,7 +154,7 @@ export function ChatScreen() {
         {guided ? <View style={{ gap: 8 }}>
           {question && <ScrollView style={{ maxHeight: Math.max(170, Math.min(320, height * 0.4)) }} keyboardShouldPersistTaps="handled"
             indicatorStyle={theme.dark ? 'white' : 'black'} contentContainerStyle={{ gap: 10, paddingVertical: 4 }}>
-            <Text accessibilityLiveRegion="polite" style={{ color: theme.secondary, fontSize: 12 }}>{question.label} · заполнено {salary?.progress.answered} из {salary?.progress.total}</Text>
+            <Text accessibilityLiveRegion="polite" style={{ color: theme.secondary, fontSize: 12 }}>{question.label} · заполнено {currentCase?.progress.answered} из {currentCase?.progress.total}</Text>
             <QuestionForm key={question.field} question={question} value={draft} onChange={chatStore.setDraft} disabled={!!pending || !!failed}
               onAnswer={value => answer({ kind: 'answer', field: question.field, value }, answerLabel(question, value))} />
           </ScrollView>}
@@ -164,14 +177,17 @@ export function ChatScreen() {
         {aiMode && <Text style={[styles.footer, { color: theme.muted }]}>AI может ошибаться. Проверяйте сведения и источники.</Text>}
       </View>
     </View>
+    <Dialog visible={pickingTopic} title="Что хотите разобрать?" onClose={() => setPickingTopic(false)}>
+      <View style={{ gap: 10 }}>{(Object.keys(topicTitles) as TopicId[]).map(topic => <Button key={topic} secondary onPress={() => { setPickingTopic(false); void chatStore.startWorkCase(topic); }}>{topicTitles[topic]}</Button>)}</View>
+    </Dialog>
   </KeyboardAvoidingView>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 }, history: { flex: 1, minHeight: 0 },
+  screen: { flex: 1, width: '100%', minWidth: 0, minHeight: 0 }, history: { flex: 1, minHeight: 0, minWidth: 0 },
   header: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   headerRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
-  headerTitle: { flex: 1, gap: 3, alignItems: 'center' },
+  headerTitle: { flex: 1, minWidth: 0, gap: 3, alignItems: 'center' },
   brand: { fontSize: 20, fontWeight: '600', letterSpacing: -0.6 },
   headerCaption: { fontSize: 11, letterSpacing: 0.2, maxWidth: '100%' },
   welcomeScroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingBottom: 28 },
@@ -184,8 +200,8 @@ const styles = StyleSheet.create({
   waiting: { maxWidth: 760, width: '100%', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 11, padding: 22 },
   bottomArrow: { position: 'absolute', bottom: 12, alignSelf: 'center' },
   composerArea: { paddingTop: 8 }, composerWidth: { width: '100%', maxWidth: 730, alignSelf: 'center' },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', borderWidth: 1, borderRadius: 23, overflow: 'hidden' },
-  input: { flex: 1, fontSize: 16, lineHeight: 24, paddingTop: 16, paddingBottom: 15, paddingLeft: 18, paddingRight: 6, maxHeight: 148, minHeight: 56 },
+  composer: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 23, overflow: 'hidden' },
+  input: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 24, paddingTop: 16, paddingBottom: 15, paddingLeft: 18, paddingRight: 6, maxHeight: 148, minHeight: 56 },
   footer: { fontSize: 10, lineHeight: 15, textAlign: 'center', paddingHorizontal: 7, marginTop: 9 },
   storageWarning: { borderRadius: 14, padding: 12, marginBottom: 10 },
 });

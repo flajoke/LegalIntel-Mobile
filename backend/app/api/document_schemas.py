@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from app.api.analysis_schemas import AnalysisOptions
 from app.api.schemas import LegalSource, SalaryStateIn, StrictModel
@@ -55,10 +55,10 @@ class DocumentExportRequest(BaseModel):
     template: TemplateId
     format: Literal["pdf", "docx"]
     text: str = Field(min_length=80, max_length=30000)
-    reviewed: StrictBool
+    # Older clients include this field; export no longer requires a second action.
+    reviewed: StrictBool = False
 
-    @model_validator(mode="after")
-    def confirmed_review(self):
-        if self.reviewed is not True:
-            raise ValueError("Перед экспортом проверьте текст и подтвердите проверку")
-        return self
+
+class BlankTemplateRequest(StrictModel):
+    template: TemplateId
+    format: Literal["pdf", "docx"]

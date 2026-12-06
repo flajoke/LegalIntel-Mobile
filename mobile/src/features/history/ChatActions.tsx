@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Conversation } from '@/domain/chat';
 import { chatStore } from '@/state/chatStore';
@@ -59,7 +60,7 @@ export function ChatActions({ selection, onClose }: { selection: ChatActionSelec
           <View style={styles.buttons}><View style={styles.button}><Button secondary onPress={onClose}>Отмена</Button></View>
             <View style={styles.button}><Button disabled={!title.trim()} onPress={save}>Сохранить</Button></View></View>
         </View> : <>
-          <Text style={[styles.description, { color: theme.secondary }]}>Вы уверены, что хотите удалить чат «{selection.chat.title}»? Все его сообщения будут удалены.</Text>
+          <Text style={[styles.description, { color: theme.secondary }]}>Вы уверены, что хотите удалить чат «<Text verbatim>{selection.chat.title}</Text>»? Все его сообщения будут удалены.</Text>
           <View style={styles.buttons}><View style={styles.button}><Button secondary onPress={onClose}>Отмена</Button></View>
             <View style={styles.button}><Button danger onPress={() => { void chatStore.remove(selection.chat.id); onClose(); }}>Удалить</Button></View></View>
         </>}

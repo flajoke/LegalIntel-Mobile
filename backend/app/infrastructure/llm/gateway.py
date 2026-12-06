@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import socket
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -10,6 +11,21 @@ from app import __version__
 from app.core.config import Settings
 from app.domain.ai import AIError
 from app.infrastructure.llm.usage import UsageBudget
+
+
+def retry_delay(headers) -> int | None:
+    try:
+        seconds = float(headers.get("Retry-After", "")) if headers else -1
+        return max(1, math.ceil(seconds)) if math.isfinite(seconds) and 0 <= seconds <= 172800 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def waiting_time(seconds: int) -> str:
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return " ".join(part for part in (f"{hours} ч." if hours else "", f"{minutes} мин." if minutes else "",
+                                      f"{seconds} сек." if seconds else "") if part)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -93,7 +109,10 @@ class LLMGateway:
         except HTTPError as exc:
             # Provider bodies may echo personal inputs. Do not log or expose them.
             if exc.code == 429:
-                raise AIError("ai_provider_limit", "Лимит запросов модели временно исчерпан. Подождите минуту и повторите; также проверьте дневной лимит аккаунта.", 429) from None
+                delay = retry_delay(exc.headers)
+                message = "Достигнут лимит запросов помощника. "
+                message += f"Повторите запрос через {waiting_time(delay)}" if delay else "Повторите позже: время обновления квоты пока неизвестно."
+                raise AIError("ai_provider_limit", message, 429, retry_after=delay) from None
             if exc.code in {401, 403}:
                 raise AIError("ai_access", "Модель отклонила доступ. Проверьте серверный API-ключ и доступность выбранной модели для аккаунта.", 503) from None
             if exc.code in {400, 404, 422}:

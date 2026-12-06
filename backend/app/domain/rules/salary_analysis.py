@@ -224,6 +224,12 @@ def evaluate(case: dict, options: dict, reference: dict, sources_valid: bool = T
         summary = f"По подтверждённым вами данным после установленного срока прошло {days} календарных дней." + (" Основная сумма выплачена полностью; вопрос компенсации проверяется отдельно." if payment_status == "full" else " Оценка относится только к одной указанной выплате.")
     else:
         status, title, summary = "no_delay_detected", "По указанным датам задержка не выявлена", "На дату проверки установленный срок ещё не прошёл либо полная выплата поступила вовремя. Это не вывод об отсутствии любых нарушений."
+        if due > as_of:
+            title = "Дата выплаты ещё не наступила"
+            summary = "По указанным данным деньги должны поступить " + due.strftime("%d.%m.%Y") + ". Дней задержки пока нет, поэтому компенсация равна нулю"
+        elif due == as_of and payment_status != "full":
+            title = "Выплата должна поступить сегодня"
+            summary = "День выплаты ещё не закончился — задержка начнётся со следующего дня, если деньги не поступят"
     finding("payment", "Сопоставление срока и выплаты", "attention" if assessed and days and days > 0 else "info" if assessed else "missing",
             summary if assessed else "Длительность со слов пользователя не заменяет срок выплаты; неизвестная дата полной выплаты не считается своевременным расчётом.",
             ("payment_status", "expected_amount", "received_amount", "last_payment_date", "as_of_date"),

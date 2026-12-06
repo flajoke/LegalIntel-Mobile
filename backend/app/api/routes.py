@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app import __version__
 from app.api.dependencies import get_chat_service, get_knowledge, get_salary_service, get_ai_service, get_llm, get_analysis_service
-from app.api.analysis_schemas import AnalysisRequest, AnalysisResponse
+from app.api.analysis_schemas import AnalysisRequest, AnalysisResponse, AnalysisRefineRequest, AnalysisRefineResponse
 from app.application.analysis_service import AnalysisService
 from app.api.schemas import (
     AssistantMessageOut, ChatRequest, ChatResponse, ErrorResponse, HealthResponse,
@@ -91,6 +91,17 @@ def salary_analysis(payload: AnalysisRequest, request: Request,
     return {"conversation_id": payload.conversation_id, "analysis": result, "request_id": request.state.request_id}
 
 
+@router.post("/api/v1/salary-delay/analysis/refine", response_model=AnalysisRefineResponse,
+             responses={422: {"model": ErrorResponse}}, tags=["salary-delay"])
+def refine_analysis(payload: AnalysisRefineRequest, request: Request,
+                    service: Annotated[AnalysisService, Depends(get_analysis_service)]):
+    try:
+        result = service.refine(payload.state.model_dump(), payload.options.model_dump(), payload.answers, payload.confirm)
+    except CaseInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**result, "conversation_id": payload.conversation_id, "request_id": request.state.request_id}
+
+
 @router.get("/api/v1/knowledge/search", response_model=KnowledgeSearch, tags=["knowledge"])
 def knowledge_search(repository: Annotated[KnowledgeRepository, Depends(get_knowledge)],
                      q: Annotated[str, Query(min_length=1, max_length=300)],
@@ -114,7 +125,8 @@ def ai_status():
 
 
 @router.post("/api/v1/ai/turn", response_model=AIResponse, tags=["ai"],
-             responses={422: {"model": ErrorResponse}, 429: {"model": ErrorResponse},
+             responses={422: {"model": ErrorResponse}, 429: {"model": ErrorResponse, "headers": {
+                 "Retry-After": {"description": "Ожидание в секундах, если сервис сообщил срок обновления квоты", "schema": {"type": "integer", "minimum": 1}}}},
                         502: {"model": ErrorResponse}, 503: {"model": ErrorResponse}, 504: {"model": ErrorResponse}},
              summary="AI-диалог: кандидаты фактов, подтверждение и объяснение источников")
 async def ai_turn(payload: AIRequest, request: Request, service: Annotated[AIService, Depends(get_ai_service)]):

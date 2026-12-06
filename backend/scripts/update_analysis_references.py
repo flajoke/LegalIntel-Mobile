@@ -54,12 +54,42 @@ def fetch(url):
     return page, sha256(raw).hexdigest()
 
 
+def rate_periods(rows, through):
+    values = {}
+    for row in rows:
+        if len(row) != 2: continue
+        try: day = date.fromisoformat("-".join(row[0].strip().split(".")[::-1]))
+        except ValueError: continue
+        rate = row[1].strip().replace(",", ".")
+        if not Decimal(0) <= Decimal(rate) <= Decimal(1000):
+            raise ValueError("Unexpected key rate")
+        if day in values and values[day] != rate:
+            raise ValueError("Conflicting key rates for the same date")
+        values[day] = rate
+    ordered = sorted(values.items())
+    if not ordered or ordered[0][0] > date(through.year, 1, 1):
+        raise ValueError("CBR response does not cover the requested interval")
+    last_observation = ordered[-1][0]
+    # The CBR daily table has no weekend rows. A requested Saturday/Sunday is
+    # covered by the preceding Friday, but a missing working day is not inferred.
+    weekend_tail = (through.weekday() in {5, 6} and last_observation.weekday() == 4
+                    and (through - last_observation).days in {1, 2})
+    if last_observation != through and not weekend_tail:
+        raise ValueError("CBR response does not cover the requested interval")
+    periods = []
+    for day, rate in ordered:
+        if not periods or periods[-1]["percent"] != rate:
+            periods.append({"from": day.isoformat(), "percent": rate})
+    return periods, last_observation
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--through", required=True, type=date.fromisoformat)
     args = parser.parse_args()
     # The rule edition and calendar are deliberately bounded, not extrapolated.
     if args.through.year != 2026: raise ValueError("Review rule/calendar support before adding another year")
+    if args.through > date.today(): raise ValueError("Future reference dates are not supported")
     manifest = json.loads((ROOT / "knowledge/manifest.json").read_text(encoding="utf-8-sig"))
     norms = {}
     compact = lambda text: " ".join(text.split()).replace("ё", "е")
@@ -77,26 +107,12 @@ def main():
     if set(norms) != NORM_IDS: raise ValueError("Missing required normative documents")
     url = "https://www.cbr.ru/hd_base/KeyRate/?UniDbQuery.Posted=True&UniDbQuery.From=01.12.2025&UniDbQuery.To=" + args.through.strftime("%d.%m.%Y")
     page, raw_hash = fetch(url)
-    values = {}
-    for row in page.rows:
-        if len(row) != 2: continue
-        try: day = date.fromisoformat("-".join(row[0].strip().split(".")[::-1]))
-        except ValueError: continue
-        rate = row[1].strip().replace(",", ".")
-        if not Decimal(0) <= Decimal(rate) <= Decimal(1000):
-            raise ValueError("Unexpected key rate")
-        values[day] = rate
-    ordered = sorted(values.items())
-    if not ordered or ordered[0][0] > date(2026, 1, 1) or ordered[-1][0] != args.through:
-        raise ValueError("CBR response does not cover the requested interval")
-    periods = []
-    for day, rate in ordered:
-        if not periods or periods[-1]["percent"] != rate:
-            periods.append({"from": day.isoformat(), "percent": rate})
+    periods, last_observation = rate_periods(page.rows, args.through)
     result = {
         "version": "salary-rules-2026-v1", "valid_from": "2026-01-01", "checked_through": args.through.isoformat(),
         "legal_reviewed": False, "norms": norms,
-        "rates": {"source_url": url, "page_sha256": raw_hash, "valid_from": "2026-01-01", "valid_through": args.through.isoformat(), "periods": periods},
+        "rates": {"source_url": url, "page_sha256": raw_hash, "valid_from": "2026-01-01", "valid_through": args.through.isoformat(),
+                  "last_observation": last_observation.isoformat(), "periods": periods},
         "calendar": {"source_url": "https://www.cbr.ru/other/holidays/", "checked_on": args.through.isoformat(),
             "years": {
                 "2025": {"extra_days_off": ["05-02", "05-08", "06-13", "11-03", "12-31"], "extra_workdays": ["11-01"]},

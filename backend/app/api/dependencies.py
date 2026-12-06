@@ -9,6 +9,8 @@ from app.infrastructure.llm.gateway import LLMGateway
 from app.application.ai_service import AIService
 from app.application.analysis_service import AnalysisService
 from app.application.letter_service import LetterService
+from app.application.work_analysis import WorkAnalysisService
+from app.application.work_service import WorkService
 
 
 @lru_cache
@@ -45,3 +47,11 @@ def get_analysis_service() -> AnalysisService:
 @lru_cache
 def get_letter_service() -> LetterService:
     return LetterService(get_analysis_service())
+
+
+@lru_cache
+def get_work_analysis(): return WorkAnalysisService(get_knowledge())
+
+
+@lru_cache
+def get_work_service(): return WorkService(get_llm(), get_knowledge(), get_ai_service(), get_work_analysis(), get_settings().ai_context_chars)

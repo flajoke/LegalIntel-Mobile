@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { Button } from '@/ui/Primitives';
 import { useTheme } from '@/ui/theme';
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { AppState, Platform, Pressable, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { router } from 'expo-router';
 import { authStore, useAuthState } from '@/state/authStore';
 import { accountSync, useAccountSync } from '@/state/accountSync';
@@ -10,10 +11,9 @@ export function AccountPanel() {
   const auth = useAuthState(), sync = useAccountSync(), theme = useTheme();
   const busy = auth.busy || sync.status === 'syncing';
   return <View style={{ padding: 18, gap: 13, marginTop: 22, borderWidth: 1, borderColor: theme.border, borderRadius: 18, backgroundColor: theme.surface }}>
-    <Text accessibilityRole="header" style={{ color: theme.text, fontSize: 18, fontWeight: '600' }}>Аккаунт · {auth.user?.username}</Text>
-    <Text accessibilityLiveRegion="polite" style={{ color: sync.status === 'conflict' || sync.status === 'offline' ? theme.danger : theme.secondary, lineHeight: 22 }}>{sync.message}</Text>
-    {sync.savedAt && <Text style={{ color: theme.secondary, fontSize: 12 }}>Сохранение на сервере: {new Date(sync.savedAt).toLocaleString('ru-RU')}</Text>}
-    <Text style={{ color: theme.secondary, fontSize: 12, lineHeight: 20 }}>Синхронизация при входе, изменениях и возврате в приложение. Для проверки на втором устройстве нажмите кнопку ниже. Без связи изменения остаются в локальной копии этого аккаунта.</Text>
+    <Text verbatim accessibilityRole="header" style={{ color: theme.text, fontSize: 18, fontWeight: '600' }}>Аккаунт · {auth.user?.username}</Text>
+    {(sync.status === 'conflict' || sync.status === 'offline') && <Text accessibilityLiveRegion="polite" style={{ color: theme.danger, lineHeight: 22 }}>{sync.message}</Text>}
+    {sync.savedAt && <Text style={{ color: theme.secondary, fontSize: 12 }}>Последнее сохранение: {new Date(sync.savedAt).toLocaleString('ru-RU')}</Text>}
     {sync.status === 'conflict' ? <>
       <Text style={{ color: theme.text, lineHeight: 22 }}>Обе версии сохранятся. Различающиеся чаты получат отдельную «локальную копию»; удалённые на одном устройстве чаты могут вернуться из другой версии.</Text>
       <Button disabled={busy} onPress={() => void accountSync.mergeConflict()}>Сохранить обе версии</Button>
@@ -36,6 +36,7 @@ export function SyncStatus() {
     const sub = AppState.addEventListener('change', value => { if (value === 'active') void accountSync.refresh(); });
     return () => sub.remove();
   }, []);
+  if (sync.status !== 'conflict' && sync.status !== 'offline') return null;
   return <Pressable accessibilityRole="button" accessibilityLabel="Открыть аккаунт и синхронизацию" onPress={() => router.push('/settings')} style={{ minHeight: 32, justifyContent: 'center', paddingVertical: 5 }}>
     <Text numberOfLines={2} style={{ textAlign: 'center', fontSize: 11, color: sync.status === 'conflict' || sync.status === 'offline' ? theme.danger : theme.muted }}>{sync.message}</Text>
   </Pressable>;

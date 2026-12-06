@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import type { SalaryQuestion } from '@/domain/salary';
 import { Button, Icon } from '@/ui/Primitives';
 import { useTheme } from '@/ui/theme';

@@ -10,6 +10,7 @@ export type Message = {
   mode?: 'stub' | 'guided' | 'ai';
   scenarioAction?: SalaryAction;
   aiAction?: AIAction;
+  workAction?: import('./work').WorkAction;
   sources?: SourceExcerpt[];
 };
 
@@ -20,8 +21,10 @@ export type Conversation = {
   updatedAt: string;
   draft: string;
   messages: Message[];
-  scenario?: 'salary_delay';
+  scenario?: import('./work').TopicId;
   salaryCase?: SalaryCase;
+  workCase?: import('./work').WorkCase;
+  workRouting?: import('./work').WorkRouting;
   assistantMode?: 'ai' | 'guided';
   aiCandidates?: AICandidate[];
   salaryAnalysis?: SavedAnalysisOptions;

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, SectionList, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Keyboard, Pressable, SectionList, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Text } from '@/ui/Text';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Conversation } from '@/domain/chat';
@@ -44,6 +45,9 @@ export function HistoryDrawer({ onClose, showClose }: { onClose: () => void; sho
       ListEmptyComponent={<View style={styles.empty}><Icon name={query ? 'search' : 'message-circle'} size={25} color={theme.muted} />
         <Text style={{ textAlign: 'center', color: theme.secondary, lineHeight: 22 }}>{query ? 'Чаты не найдены' : 'Здесь будут ваши диалоги'}</Text></View>} />
     <View style={[styles.bottom, { borderTopColor: theme.border }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Образцы обращений" onPress={() => { Keyboard.dismiss(); onClose(); router.push('/documents'); }} style={styles.settings}>
+        <View style={[styles.settingsIcon, { backgroundColor: theme.bubble }]}><Icon name="file-text" size={19} /></View>
+        <Text style={{ flex: 1, color: theme.text, fontSize: 15 }}>Образцы обращений</Text><Icon name="chevron-right" size={17} color={theme.muted} /></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Правовая база" onPress={() => { Keyboard.dismiss(); if (showClose) router.replace('/knowledge'); else router.push('/knowledge'); }} style={styles.settings}>
         <View style={[styles.settingsIcon, { backgroundColor: theme.bubble }]}><Icon name="book-open" size={19} /></View>
         <Text style={{ flex: 1, color: theme.text, fontSize: 15 }}>Правовая база</Text><Icon name="chevron-right" size={17} color={theme.muted} /></Pressable>
@@ -69,7 +73,7 @@ function ChatRow({ chat, active, onOpen, onActions }: {
     <Pressable accessibilityRole="button" accessibilityLabel={`Открыть чат: ${chat.title}`} accessibilityState={{ selected: active }}
       onPress={onOpen} onLongPress={openActions} style={({ pressed }) => [styles.chatMain, { opacity: pressed ? 0.55 : 1 }]}>
       <Icon name="message-square" size={17} color={active ? theme.accent : theme.secondary} />
-      <View style={{ flex: 1, gap: 5 }}><Text numberOfLines={2} style={{ color: theme.text, fontSize: 14, lineHeight: 20, fontWeight: active ? '600' : '400' }}>{chat.title}</Text>
+      <View style={{ flex: 1, gap: 5 }}><Text verbatim numberOfLines={2} style={{ color: theme.text, fontSize: 14, lineHeight: 20, fontWeight: active ? '600' : '400' }}>{chat.title}</Text>
         <Text style={{ color: theme.muted, fontSize: 11 }}>{new Date(chat.updatedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</Text></View>
     </Pressable>
     <View ref={anchor} collapsable={false}><IconButton name="more-horizontal" label={`Действия с чатом: ${chat.title}`} onPress={openActions} /></View>

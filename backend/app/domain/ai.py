@@ -5,9 +5,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class AIError(Exception):
-    def __init__(self, code: str, message: str, status: int = 502):
+    def __init__(self, code: str, message: str, status: int = 502, *, retry_after: int | None = None):
         super().__init__(message)
         self.code, self.status = code, status
+        self.retry_after = retry_after
 
 
 class StructuredModel(BaseModel):
@@ -18,7 +19,7 @@ FactField = Literal[
     "jurisdiction", "employment_type", "work_status", "dismissal_date", "payment_type",
     "worked_last_day", "settlement_requested", "settlement_request_date", "period", "due_date",
     "due_source", "expected_amount", "payment_status", "received_amount", "last_payment_date",
-    "documents", "employer_contact", "reported_delay_days",
+    "documents", "employer_contact", "reported_delay_days", "amount_basis", "deadline_mode",
 ]
 
 
